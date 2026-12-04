@@ -15,8 +15,10 @@ final class CatViewModel: ObservableObject {
     @Published private(set) var isFacingLeft: Bool = false
 
     var onLocationChange: ((CatLocation) -> Void)?
+    var onRunRequested: (() -> Void)?
 
     private var behaviorTimer: Timer?
+    private var resetTask: Task<Void, Never>?
 
     init() {
         startAutonomousBehavior()
@@ -28,17 +30,29 @@ final class CatViewModel: ObservableObject {
         location = newLocation
     }
 
-    func onCatTapped() {
-        animState = Bool.random() ? .jump : .happy
+    func setFacingDirection(deltaX: CGFloat) {
+        guard abs(deltaX) > 0.5 else { return }
+        isFacingLeft = deltaX < 0
+    }
 
-        Task {
-            try? await Task.sleep(for: .seconds(1.2))
+    func onCatTapped() {
+        resetTask?.cancel()
+        animState = .run
+        onRunRequested?()
+
+        // Fallback safety kalau timer batal
+        resetTask = Task {
+            try? await Task.sleep(for: .seconds(CatTuningConfig.maxRunFallbackSeconds))
+            guard !Task.isCancelled else { return }
             updateBehaviorForLocation()
         }
     }
 
     private func startAutonomousBehavior() {
-        behaviorTimer = Timer.scheduledTimer(withTimeInterval: 5.0, repeats: true) { [weak self] _ in
+        behaviorTimer = Timer.scheduledTimer(
+            withTimeInterval: CatTuningConfig.autonomousBehaviorInterval,
+            repeats: true
+        ) { [weak self] _ in
             Task { @MainActor in
                 self?.pickRandomBehavior()
             }
@@ -66,8 +80,14 @@ final class CatViewModel: ObservableObject {
             animState = [.idle, .walk, .run, .happy].randomElement() ?? .idle
         }
     }
+    
+    func finishMoving() {
+        resetTask?.cancel()
+        updateBehaviorForLocation()
+    }
 
     deinit {
         behaviorTimer?.invalidate()
+        resetTask?.cancel()
     }
 }
