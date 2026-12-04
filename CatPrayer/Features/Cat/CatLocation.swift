@@ -1,6 +1,4 @@
-enum CatLocation {
-    case notch
-    case desktop
+enum CatLocation: Equatable {
     case dock
     case fullscreen
 }
