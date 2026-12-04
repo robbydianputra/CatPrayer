@@ -3,7 +3,8 @@ import AppKit
 
 final class CatPositionManager {
 
-    let panelSize = CGSize(width: 100, height: 80)
+//    let panelSize = CGSize(width: 100, height: 80)
+    let panelSize = CGSize(width: 64, height: 52)
 
     func frame(
         for location: CatLocation,

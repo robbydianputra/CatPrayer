@@ -23,7 +23,8 @@ struct CatView: View {
                         .font(.system(size: 42))
                 }
             }
-            .frame(width: 100, height: 80, alignment: .bottom)
+//            .frame(width: 100, height: 80, alignment: .bottom)
+            .frame(width: 64, height: 52, alignment: .bottom)
             .contentShape(Rectangle())
             .onTapGesture {
                 viewModel.onCatTapped()
