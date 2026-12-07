@@ -7,7 +7,11 @@ struct CatView: View {
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1.0 / viewModel.animState.fps)) { context in
-            let frames = spriteSheet.frames(for: viewModel.animState)
+//            let frames = spriteSheet.frames(for: viewModel.animState)
+            let frames = CatSpriteSheet.shared.frames(
+                for: viewModel.animState,
+                character: viewModel.character
+            )
             let tick = Int(context.date.timeIntervalSinceReferenceDate * viewModel.animState.fps)
 
             Group {

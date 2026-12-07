@@ -1,17 +1,17 @@
 {
   "images" : [
     {
-      "filename" : "Pixel Cat Sprite Sheet Grid.png",
+      "filename" : "Pixel Bear Walking Animation Sheet (1).png",
       "idiom" : "universal",
       "scale" : "1x"
     },
     {
-      "filename" : "Pixel Cat Sprite Sheet Grid 1.png",
+      "filename" : "Pixel Bear Walking Animation Sheet (1) 1.png",
       "idiom" : "universal",
       "scale" : "2x"
     },
     {
-      "filename" : "Pixel Cat Sprite Sheet Grid 2.png",
+      "filename" : "Pixel Bear Walking Animation Sheet (1) 2.png",
       "idiom" : "universal",
       "scale" : "3x"
     }

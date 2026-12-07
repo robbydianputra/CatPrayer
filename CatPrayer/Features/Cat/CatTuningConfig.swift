@@ -3,7 +3,7 @@ import Foundation
 
 struct CatTuningConfig {
     // MARK: - Sprite Sheet & Transparansi Putih
-    static var assetName: String = "cat_spritesheet_grid"
+    static var assetName: String = "cat_spritesheet"
     static var columns: Int = 5
     static var rows: Int = 5
 

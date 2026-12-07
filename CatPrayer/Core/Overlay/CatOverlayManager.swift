@@ -118,6 +118,7 @@ final class CatOverlayManager {
         }
     }
     
+    @MainActor
     private func startMoving(to newTargetX: CGFloat, speedPointsPerSecond: CGFloat) {
         moveTimer?.invalidate()
         targetX = newTargetX
@@ -130,7 +131,7 @@ final class CatOverlayManager {
         let stepDistance = speedPointsPerSecond * interval
 
         moveTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] timer in
-            Task { @MainActor in
+            MainActor.assumeIsolated {
                 guard
                     let self,
                     let panel = self.panel,
@@ -211,6 +212,32 @@ final class CatOverlayManager {
     private func showContextMenu(at screenLocation: CGPoint, for event: NSEvent) {
         let menu = NSMenu(title: "Cat Menu")
 
+        // Submenu Change Character
+        let changeCharMenu = NSMenu(title: "Change Character")
+        let currentCharacter = viewModel?.character ?? .cat
+
+        for pet in PetCharacter.allCases {
+            let item = NSMenuItem(
+                title: pet.title,
+                action: #selector(didSelectCharacter(_:)),
+                keyEquivalent: ""
+            )
+            item.target = self
+            item.representedObject = pet
+            item.state = (pet == currentCharacter) ? .on : .off
+            changeCharMenu.addItem(item)
+        }
+
+        let changeCharItem = NSMenuItem(
+            title: "Change Character",
+            action: nil,
+            keyEquivalent: ""
+        )
+        changeCharItem.submenu = changeCharMenu
+        menu.addItem(changeCharItem)
+
+        menu.addItem(.separator())
+
         let exitItem = NSMenuItem(
             title: "Exit",
             action: #selector(exitApp),
@@ -220,13 +247,17 @@ final class CatOverlayManager {
         menu.addItem(exitItem)
 
         if let panel, let contentView = panel.contentView {
-            // Konversi dari koordinat layar -> koordinat window (panel) -> koordinat contentView
             let windowPoint = panel.convertPoint(fromScreen: screenLocation)
             let localPoint = contentView.convert(windowPoint, from: nil)
             menu.popUp(positioning: nil, at: localPoint, in: contentView)
         } else {
             menu.popUp(positioning: nil, at: screenLocation, in: nil)
         }
+    }
+
+    @objc private func didSelectCharacter(_ sender: NSMenuItem) {
+        guard let pet = sender.representedObject as? PetCharacter else { return }
+        viewModel?.selectCharacter(pet)
     }
 
     @objc private func exitApp() {

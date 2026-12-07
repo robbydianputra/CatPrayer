@@ -34,24 +34,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         evaluateFullscreenState()
     }
 
+    @MainActor
     private func setupSpaceObserver() {
         spaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.activeSpaceDidChangeNotification,
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            Task { @MainActor in
+            MainActor.assumeIsolated {
                 self?.evaluateFullscreenState()
             }
         }
     }
 
+    @MainActor
     private func startFullscreenDetection() {
+        fullscreenTimer?.invalidate()
         fullscreenTimer = Timer.scheduledTimer(
             withTimeInterval: 1.0,
             repeats: true
         ) { [weak self] _ in
-            Task { @MainActor in
+            MainActor.assumeIsolated {
                 self?.evaluateFullscreenState()
             }
         }

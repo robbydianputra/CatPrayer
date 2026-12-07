@@ -19,6 +19,8 @@ final class CatViewModel: ObservableObject {
 
     private var behaviorTimer: Timer?
     private var resetTask: Task<Void, Never>?
+    
+    @Published private(set) var character: PetCharacter = .cat
 
     init() {
         startAutonomousBehavior()
@@ -48,12 +50,14 @@ final class CatViewModel: ObservableObject {
         }
     }
 
+    @MainActor
     private func startAutonomousBehavior() {
+        behaviorTimer?.invalidate()
         behaviorTimer = Timer.scheduledTimer(
             withTimeInterval: CatTuningConfig.autonomousBehaviorInterval,
             repeats: true
         ) { [weak self] _ in
-            Task { @MainActor in
+            MainActor.assumeIsolated {
                 self?.pickRandomBehavior()
             }
         }
@@ -79,6 +83,11 @@ final class CatViewModel: ObservableObject {
         case .dock:
             animState = [.idle, .walk, .run, .happy].randomElement() ?? .idle
         }
+    }
+    
+    func selectCharacter(_ newCharacter: PetCharacter) {
+        guard character != newCharacter else { return }
+        character = newCharacter
     }
     
     func finishMoving() {
