@@ -110,6 +110,12 @@ final class CatOverlayManager {
             }
         }
 
+        viewModel?.onStopMovingRequested = { [weak self] in
+            Task { @MainActor in
+                self?.stopMoving()
+            }
+        }
+
         viewModel?.onBubbleVisibilityChange = { [weak self] isVisible in
             Task { @MainActor in
                 self?.syncPanelForBubble(isVisible: isVisible)
@@ -329,6 +335,12 @@ final class CatOverlayManager {
         }
     }
 
+    func stopMoving() {
+        moveTimer?.invalidate()
+        moveTimer = nil
+        targetCatX = nil
+    }
+    
     @objc private func didSelectCharacter(_ sender: NSMenuItem) {
         guard let pet = sender.representedObject as? PetCharacter else { return }
         viewModel?.selectCharacter(pet)

@@ -8,7 +8,9 @@ final class CatViewModel: ObservableObject {
     @Published private(set) var location: CatLocation = .dock {
         didSet {
             onLocationChange?(location)
-            updateBehaviorForLocation()
+            if !showPrayerBubble {
+                updateBehaviorForLocation()
+            }
         }
     }
 
@@ -21,11 +23,12 @@ final class CatViewModel: ObservableObject {
 
     var onLocationChange: ((CatLocation) -> Void)?
     var onRunRequested: (() -> Void)?
+    var onStopMovingRequested: (() -> Void)?
     var onBubbleVisibilityChange: ((Bool) -> Void)?
 
     private var behaviorTimer: Timer?
     private var resetTask: Task<Void, Never>?
-    private var bubbleHideTask: Task<Void, Never>?
+    private var bubbleSequenceTask: Task<Void, Never>?
 
     @Published private(set) var character: PetCharacter = .cat
 
@@ -46,29 +49,33 @@ final class CatViewModel: ObservableObject {
 
     func onCatTapped() {
         resetTask?.cancel()
-        bubbleHideTask?.cancel()
+        bubbleSequenceTask?.cancel()
+        behaviorTimer?.invalidate()
 
+        // 1. Berhentikan kucing & diam di tempat selama baca jadwal sholat
+        onStopMovingRequested?()
+        animState = .idle
         setPrayerBubbleVisible(true)
 
-        animState = .run
-        onRunRequested?()
-
-        bubbleHideTask = Task {
+        // 2. Setelah 6 detik, tutup bubble baru kucing mulai lari/jalan
+        bubbleSequenceTask = Task {
             try? await Task.sleep(for: .seconds(6))
             guard !Task.isCancelled else { return }
-            setPrayerBubbleVisible(false)
-        }
 
-        // Fallback safety kalau timer batal
-        resetTask = Task {
-            try? await Task.sleep(for: .seconds(CatTuningConfig.maxRunFallbackSeconds))
-            guard !Task.isCancelled else { return }
-            updateBehaviorForLocation()
+            setPrayerBubbleVisible(false)
+            animState = .run
+            onRunRequested?()
+            startAutonomousBehavior()
+
+            resetTask = Task {
+                try? await Task.sleep(for: .seconds(CatTuningConfig.maxRunFallbackSeconds))
+                guard !Task.isCancelled else { return }
+                updateBehaviorForLocation()
+            }
         }
     }
 
     func updateBubbleSide(forCatMidX catMidX: CGFloat, screenFrame: CGRect) {
-        // Kalau kucing di separuh kanan layar, arahkan bubble ke kiri (.leading) agar tidak kepotong tepi kanan
         let preferredSide: BubbleHorizontalSide = catMidX > screenFrame.midX ? .leading : .trailing
         if prayerBubbleSide != preferredSide {
             prayerBubbleSide = preferredSide
@@ -104,6 +111,8 @@ final class CatViewModel: ObservableObject {
     }
 
     private func pickRandomBehavior() {
+        guard !showPrayerBubble else { return }
+
         if Bool.random() {
             isFacingLeft.toggle()
         }
@@ -129,6 +138,6 @@ final class CatViewModel: ObservableObject {
     deinit {
         behaviorTimer?.invalidate()
         resetTask?.cancel()
-        bubbleHideTask?.cancel()
+        bubbleSequenceTask?.cancel()
     }
 }
