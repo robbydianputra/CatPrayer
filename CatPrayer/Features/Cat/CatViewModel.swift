@@ -1,4 +1,5 @@
 import Combine
+import CoreGraphics
 import Foundation
 
 @MainActor
@@ -14,12 +15,18 @@ final class CatViewModel: ObservableObject {
     @Published private(set) var animState: CatAnimState = .idle
     @Published private(set) var isFacingLeft: Bool = false
 
+    @Published var showPrayerBubble: Bool = false
+    @Published var prayerBubbleSide: BubbleHorizontalSide = .trailing
+    let prayerManager = PrayerScheduleManager(config: .depokDefault)
+
     var onLocationChange: ((CatLocation) -> Void)?
     var onRunRequested: (() -> Void)?
+    var onBubbleVisibilityChange: ((Bool) -> Void)?
 
     private var behaviorTimer: Timer?
     private var resetTask: Task<Void, Never>?
-    
+    private var bubbleHideTask: Task<Void, Never>?
+
     @Published private(set) var character: PetCharacter = .cat
 
     init() {
@@ -39,8 +46,18 @@ final class CatViewModel: ObservableObject {
 
     func onCatTapped() {
         resetTask?.cancel()
+        bubbleHideTask?.cancel()
+
+        setPrayerBubbleVisible(true)
+
         animState = .run
         onRunRequested?()
+
+        bubbleHideTask = Task {
+            try? await Task.sleep(for: .seconds(6))
+            guard !Task.isCancelled else { return }
+            setPrayerBubbleVisible(false)
+        }
 
         // Fallback safety kalau timer batal
         resetTask = Task {
@@ -48,6 +65,20 @@ final class CatViewModel: ObservableObject {
             guard !Task.isCancelled else { return }
             updateBehaviorForLocation()
         }
+    }
+
+    func updateBubbleSide(forCatMidX catMidX: CGFloat, screenFrame: CGRect) {
+        // Kalau kucing di separuh kanan layar, arahkan bubble ke kiri (.leading) agar tidak kepotong tepi kanan
+        let preferredSide: BubbleHorizontalSide = catMidX > screenFrame.midX ? .leading : .trailing
+        if prayerBubbleSide != preferredSide {
+            prayerBubbleSide = preferredSide
+        }
+    }
+
+    private func setPrayerBubbleVisible(_ visible: Bool) {
+        guard showPrayerBubble != visible else { return }
+        showPrayerBubble = visible
+        onBubbleVisibilityChange?(visible)
     }
 
     @MainActor
@@ -84,12 +115,12 @@ final class CatViewModel: ObservableObject {
             animState = [.idle, .walk, .run, .happy].randomElement() ?? .idle
         }
     }
-    
+
     func selectCharacter(_ newCharacter: PetCharacter) {
         guard character != newCharacter else { return }
         character = newCharacter
     }
-    
+
     func finishMoving() {
         resetTask?.cancel()
         updateBehaviorForLocation()
@@ -98,5 +129,6 @@ final class CatViewModel: ObservableObject {
     deinit {
         behaviorTimer?.invalidate()
         resetTask?.cancel()
+        bubbleHideTask?.cancel()
     }
 }

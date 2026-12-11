@@ -8,18 +8,25 @@ final class CatOverlayManager {
     private let positionManager = CatPositionManager()
     private var viewModel: CatViewModel?
     private var moveTimer: Timer?
-    private var targetX: CGFloat?
+    private var targetCatX: CGFloat?
     private var rightClickMonitor: Any?
+
+    // Lebar & tinggi ekstra untuk menampung PrayerThoughtBubbleView di kiri/kanan atas kucing
+    private let bubbleExtraSideWidth: CGFloat = 85
+    private let bubbleExtraTopHeight: CGFloat = 98
 
     func show(viewModel: CatViewModel) {
         self.viewModel = viewModel
-        
+
         setupRightClickMenu()
 
         let initialScreen = resolveScreen()
-        let initialFrame = positionManager.frame(
-            for: .dock,
-            screen: initialScreen
+        let baseFrame = positionManager.frame(for: .dock, screen: initialScreen)
+        let initialFrame = makePanelFrame(
+            catX: baseFrame.origin.x,
+            location: .dock,
+            screen: initialScreen,
+            isBubbleVisible: false
         )
 
         let panel = NSPanel(
@@ -37,7 +44,6 @@ final class CatOverlayManager {
         panel.hasShadow = false
         panel.level = .floating
 
-        // Hapus .stationary agar panel tidak terkunci saat pindah Space / fullscreen
         panel.collectionBehavior = [
             .canJoinAllSpaces,
             .fullScreenAuxiliary
@@ -61,40 +67,27 @@ final class CatOverlayManager {
         guard let panel else { return }
 
         let screen = resolveScreen()
-        let desiredFrame = positionManager.frame(
-            for: location,
-            screen: screen
-        )
+        let isBubbleVisible = viewModel?.showPrayerBubble == true
+        let activeCatX = targetCatX ?? currentCatX(in: panel, isBubbleVisible: isBubbleVisible)
 
-        // Pertahankan targetX lari jika sedang berjalan, cukup sesuaikan origin.y
-        var newFrame = desiredFrame
-        if let activeGoalX = targetX, moveTimer != nil {
-            newFrame.origin.x = activeGoalX
-        }
-
-        #if DEBUG
-        print(
-            "[CatOverlay] location=\(location) | visibleMinY=\(screen.visibleFrame.minY) | frameMinY=\(screen.frame.minY) | newFrame=\(newFrame)"
+        let newFrame = makePanelFrame(
+            catX: activeCatX,
+            location: location,
+            screen: screen,
+            isBubbleVisible: isBubbleVisible
         )
-        #endif
 
         NSAnimationContext.runAnimationGroup { context in
             context.duration = CatTuningConfig.locationTransitionDuration
-            context.timingFunction = CAMediaTimingFunction(
-                name: .easeInEaseOut
-            )
-
-            panel.animator().setFrame(
-                newFrame,
-                display: true
-            )
+            context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            panel.animator().setFrame(newFrame, display: true)
         }
     }
 
     func close() {
         moveTimer?.invalidate()
         moveTimer = nil
-        targetX = nil
+        targetCatX = nil
         panel?.close()
         panel = nil
         viewModel = nil
@@ -116,16 +109,85 @@ final class CatOverlayManager {
                 self?.runToRandomPosition()
             }
         }
+
+        viewModel?.onBubbleVisibilityChange = { [weak self] isVisible in
+            Task { @MainActor in
+                self?.syncPanelForBubble(isVisible: isVisible)
+            }
+        }
     }
-    
+
+    private func currentCatX(in panel: NSPanel, isBubbleVisible: Bool) -> CGFloat {
+        // Kucing selalu berada di tengah horizontal panel (simetris kiri-kanan)
+        let extraSide = isBubbleVisible ? bubbleExtraSideWidth : 0
+        return panel.frame.origin.x + extraSide
+    }
+
+    private func makePanelFrame(
+        catX: CGFloat,
+        location: CatLocation,
+        screen: NSScreen,
+        isBubbleVisible: Bool
+    ) -> NSRect {
+        let baseSize = CatTuningConfig.panelSize
+        let baseFrame = positionManager.frame(for: location, screen: screen)
+        let usable = screen.visibleFrame
+        let margin = CatTuningConfig.horizontalMargin
+
+        // Clamp posisi fisik kucing agar selalu di dalam area aman layar
+        let minCatX = usable.minX + margin
+        let maxCatX = max(minCatX, usable.maxX - baseSize.width - margin)
+        let clampedCatX = min(max(catX, minCatX), maxCatX)
+
+        // Update arah bubble (kiri/kanan) berdasarkan posisi kucing di layar
+        viewModel?.updateBubbleSide(
+            forCatMidX: clampedCatX + baseSize.width / 2,
+            screenFrame: usable
+        )
+
+        let extraSide = isBubbleVisible ? bubbleExtraSideWidth : 0
+        let extraTop = isBubbleVisible ? bubbleExtraTopHeight : 0
+
+        return NSRect(
+            x: clampedCatX - extraSide,
+            y: baseFrame.origin.y,
+            width: baseSize.width + (extraSide * 2),
+            height: baseSize.height + extraTop
+        )
+    }
+
+    private func syncPanelForBubble(isVisible: Bool) {
+        guard let panel, let viewModel else { return }
+
+        let screen = resolveScreen()
+        // Sebelum berubah, ambil catX dari state panel sebelumnya
+        let wasVisible = !isVisible
+        let catX = currentCatX(in: panel, isBubbleVisible: wasVisible)
+
+        let updatedFrame = makePanelFrame(
+            catX: catX,
+            location: viewModel.location,
+            screen: screen,
+            isBubbleVisible: isVisible
+        )
+
+        // Pakai origin.y panel saat ini kalau sedang dalam transisi/lari agar tidak melompat
+        var finalFrame = updatedFrame
+        if moveTimer != nil {
+            finalFrame.origin.y = panel.frame.origin.y
+        }
+
+        panel.setFrame(finalFrame, display: true)
+    }
+
     @MainActor
-    private func startMoving(to newTargetX: CGFloat, speedPointsPerSecond: CGFloat) {
+    private func startMoving(to newTargetCatX: CGFloat, speedPointsPerSecond: CGFloat) {
         moveTimer?.invalidate()
-        targetX = newTargetX
+        targetCatX = newTargetCatX
 
         guard let panel, let viewModel else { return }
-        let deltaX = newTargetX - panel.frame.origin.x
-        viewModel.setFacingDirection(deltaX: deltaX)
+        let startCatX = currentCatX(in: panel, isBubbleVisible: viewModel.showPrayerBubble)
+        viewModel.setFacingDirection(deltaX: newTargetCatX - startCatX)
 
         let interval: TimeInterval = 1.0 / CatTuningConfig.moveTickFPS
         let stepDistance = speedPointsPerSecond * interval
@@ -135,59 +197,72 @@ final class CatOverlayManager {
                 guard
                     let self,
                     let panel = self.panel,
-                    let goalX = self.targetX
+                    let vm = self.viewModel,
+                    let goalCatX = self.targetCatX
                 else {
                     timer.invalidate()
                     return
                 }
 
-                let currentX = panel.frame.origin.x
-                let remaining = goalX - currentX
+                let screen = self.resolveScreen()
+                let isBubbleVisible = vm.showPrayerBubble
+                let nowCatX = self.currentCatX(in: panel, isBubbleVisible: isBubbleVisible)
+                let remaining = goalCatX - nowCatX
 
                 if abs(remaining) <= stepDistance {
-                    var finalFrame = panel.frame
-                    finalFrame.origin.x = goalX
+                    let finalFrame = self.makePanelFrame(
+                        catX: goalCatX,
+                        location: vm.location,
+                        screen: screen,
+                        isBubbleVisible: isBubbleVisible
+                    )
                     panel.setFrame(finalFrame, display: true)
-                    self.targetX = nil
+                    self.targetCatX = nil
                     timer.invalidate()
-                    self.viewModel?.finishMoving()
+                    vm.finishMoving()
                     return
                 }
 
                 let direction: CGFloat = remaining >= 0 ? 1 : -1
-                var nextFrame = panel.frame
-                nextFrame.origin.x = currentX + (direction * stepDistance)
+                let nextCatX = nowCatX + (direction * stepDistance)
+                let nextFrame = self.makePanelFrame(
+                    catX: nextCatX,
+                    location: vm.location,
+                    screen: screen,
+                    isBubbleVisible: isBubbleVisible
+                )
                 panel.setFrame(nextFrame, display: true)
             }
         }
     }
-    
+
     func runToRandomPosition() {
-        guard let panel else { return }
-    
+        guard let panel, let viewModel else { return }
+
         let screen = resolveScreen()
         let usableRect = screen.visibleFrame
-        
+        let baseWidth = CatTuningConfig.panelSize.width
+
         let margin = CatTuningConfig.horizontalMargin
-        let minX = usableRect.minX + margin
-        let maxX = max(minX + 10, usableRect.maxX - panel.frame.width - margin)
+        let minCatX = usableRect.minX + margin
+        let maxCatX = max(minCatX + 10, usableRect.maxX - baseWidth - margin)
 
-        let currentX = panel.frame.origin.x
-        var chosenX = CGFloat.random(in: minX...maxX)
+        let nowCatX = currentCatX(in: panel, isBubbleVisible: viewModel.showPrayerBubble)
+        var chosenCatX = CGFloat.random(in: minCatX...maxCatX)
 
-        if abs(chosenX - currentX) < CatTuningConfig.minRunDistance {
+        if abs(chosenCatX - nowCatX) < CatTuningConfig.minRunDistance {
             let step = CatTuningConfig.fallbackRunStep
-            chosenX = (currentX + step <= maxX)
-                ? currentX + step
-                : max(minX, currentX - step)
+            chosenCatX = (nowCatX + step <= maxCatX)
+                ? nowCatX + step
+                : max(minCatX, nowCatX - step)
         }
 
         startMoving(
-            to: chosenX,
+            to: chosenCatX,
             speedPointsPerSecond: CatTuningConfig.runSpeedPointsPerSecond
         )
     }
-    
+
     private func setupRightClickMenu() {
         if let rightClickMonitor {
             NSEvent.removeMonitor(rightClickMonitor)
@@ -212,7 +287,6 @@ final class CatOverlayManager {
     private func showContextMenu(at screenLocation: CGPoint, for event: NSEvent) {
         let menu = NSMenu(title: "Cat Menu")
 
-        // Submenu Change Character
         let changeCharMenu = NSMenu(title: "Change Character")
         let currentCharacter = viewModel?.character ?? .cat
 
